@@ -30,8 +30,7 @@ final class StatusMenuController: NSObject {
             Task { @MainActor in self?.updateStatusItem() }
         }
 
-        // Dispatch rather than RunLoop.main so updates still land while the menu is tracking.
-        store.objectWillChange
+        store.objectWillChange.merge(with: store.gatewayStore.objectWillChange)
             .debounce(for: .milliseconds(50), scheduler: DispatchQueue.main)
             .sink { [weak self] _ in self?.storeDidChange() }
             .store(in: &cancellables)
@@ -49,7 +48,6 @@ final class StatusMenuController: NSObject {
         if isMenuOpen {
             menu.cancelTracking()
         } else {
-            // performClick blocks until the menu closes; inside a main queue block that stalls the main actor too.
             RunLoop.main.perform { [weak self] in
                 MainActor.assumeIsolated { self?.statusItem.button?.performClick(nil) }
             }
@@ -91,6 +89,7 @@ final class StatusMenuController: NSObject {
             rendered = GaugeRenderer.image(for: slots)
         }
         button.image = rendered
+        button.imagePosition = .imageLeading
         button.toolTip = tooltip
         button.setAccessibilityValue(tooltip)
     }
@@ -103,18 +102,24 @@ final class StatusMenuController: NSObject {
     private var tooltip: String {
         var lines = store.gaugeLayout.entries(in: .menuBar).compactMap { entry in
             store.bucket(for: entry).map {
-                "\(entry.provider.displayName) \($0.title): \(Int($0.remaining.rounded()))% left"
+                "\(entry.provider.displayName) \($0.title): \(Int($0.remaining.rounded()))% remaining"
             }
         }
         lines += store.creditProviders(in: .menuBar).map {
             "\($0.displayName) credits: \(CreditFormatter.text(for: store.credits(for: $0)))"
+        }
+        lines += store.gatewayStore.gateways(in: .menuBar).compactMap { gateway in
+            let reading = store.gatewayStore.reading(for: gateway)
+            guard let count = reading.count else { return reading.failure.map { "\(gateway.name): \($0)" } }
+            let detail = reading.failure ?? TokenFormatter.title(for: gateway.window)
+            return "\(gateway.name): \(TokenFormatter.total(count)) (\(detail))"
         }
         lines += [store.statusMessage, store.codexStatusMessage].compactMap(\.self)
 
         guard lines.isEmpty else { return lines.joined(separator: "\n") }
         return store.claudeIsSignedIn || store.codexIsSignedIn
             ? "Claude Usage"
-            : "Claude Usage — not signed in"
+            : "Claude Usage not signed in"
     }
 
     @objc private func showSettings() {

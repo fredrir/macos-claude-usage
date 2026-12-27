@@ -21,6 +21,8 @@ enum UsageMenuBuilder {
             menu.addItem(.separator())
         }
 
+        appendTokenUsage(to: menu, store: store)
+
         if let settings = actions.settings {
             menu.addItem(command("Settings…", key: ",", target: settings.target, action: settings.action))
         }
@@ -84,6 +86,23 @@ enum UsageMenuBuilder {
                         dimmed: provider == .claude ? store.isStale : store.codexIsStale
                     )))
         }
+    }
+
+    private static func appendTokenUsage(to menu: NSMenu, store: UsageStore) {
+        let gateways = store.gatewayStore.gateways(in: .menu)
+        guard !gateways.isEmpty else { return }
+
+        for gateway in gateways {
+            menu.addItem(row(ProviderHeaderRow(title: gateway.name, store: store)))
+            let reading = store.gatewayStore.reading(for: gateway)
+            if reading.count != nil || reading.failure == nil {
+                menu.addItem(row(TokenMenuRow(reading: reading)))
+            }
+            if let failure = reading.failure {
+                menu.addItem(row(StatusMenuRow(message: failure, systemImage: "exclamationmark.triangle")))
+            }
+        }
+        menu.addItem(.separator())
     }
 
     private static func appendProvider(

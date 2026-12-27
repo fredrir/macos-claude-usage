@@ -53,6 +53,8 @@ struct SettingsView: View {
                 }
             }
 
+            GatewaysSection(gateways: store.gatewayStore)
+
             Section {
                 if store.gaugeLayout.entries.isEmpty {
                     Text("Sign in to an account to choose which limits to show.")
@@ -134,19 +136,11 @@ private struct CreditSettingsRow: View {
                         .foregroundStyle(.secondary)
                 }
                 Spacer()
-                ForEach(GaugePlacement.allCases, id: \.self) { placement in
-                    Toggle(
-                        "\(provider.displayName) credits: \(placement.accessibilityTitle)",
-                        isOn: Binding(
-                            get: { preference.placements.contains(placement) },
-                            set: { store.setCredits(provider, shown: $0, in: placement) }
-                        )
-                    )
-                    .toggleStyle(.checkbox)
-                    .labelsHidden()
-                    .help(placement.accessibilityTitle)
-                    .frame(width: GaugeRow.columnWidth)
-                }
+                PlacementToggles(
+                    label: "\(provider.displayName) credits",
+                    placements: preference.placements,
+                    setShown: { store.setCredits(provider, shown: $0, in: $1) }
+                )
             }
 
             if preference.placements.contains(.menuBar), store.credits(for: provider)?.isUnlimited != true {
@@ -186,7 +180,26 @@ private struct CreditSettingsRow: View {
     }
 }
 
-private struct GaugeRow: View {
+struct PlacementToggles: View {
+    let label: String
+    let placements: Set<GaugePlacement>
+    let setShown: (Bool, GaugePlacement) -> Void
+
+    var body: some View {
+        ForEach(GaugePlacement.allCases, id: \.self) { placement in
+            Toggle(
+                "\(label): \(placement.accessibilityTitle)",
+                isOn: Binding(get: { placements.contains(placement) }, set: { setShown($0, placement) })
+            )
+            .toggleStyle(.checkbox)
+            .labelsHidden()
+            .help(placement.accessibilityTitle)
+            .frame(width: GaugeRow.columnWidth)
+        }
+    }
+}
+
+struct GaugeRow: View {
     static let columnWidth: CGFloat = 36
     static let columnSpacing: CGFloat = 8
     static let handleWidth: CGFloat = 16
@@ -203,16 +216,11 @@ private struct GaugeRow: View {
 
             Spacer()
 
-            ForEach(GaugePlacement.allCases, id: \.self) { placement in
-                Toggle(
-                    "\(entry.provider.displayName) \(entry.title): \(placement.accessibilityTitle)",
-                    isOn: Binding(get: { entry.isShown(in: placement) }, set: { setShown($0, placement) })
-                )
-                .toggleStyle(.checkbox)
-                .labelsHidden()
-                .help(placement.accessibilityTitle)
-                .frame(width: Self.columnWidth)
-            }
+            PlacementToggles(
+                label: "\(entry.provider.displayName) \(entry.title)",
+                placements: entry.placements,
+                setShown: setShown
+            )
 
             Image(systemName: "line.3.horizontal")
                 .foregroundStyle(.tertiary)
@@ -224,7 +232,7 @@ private struct GaugeRow: View {
 }
 
 extension GaugePlacement {
-    fileprivate var columnTitle: String {
+    var columnTitle: String {
         switch self {
         case .menuBar: "Bar"
         case .menu: "Menu"

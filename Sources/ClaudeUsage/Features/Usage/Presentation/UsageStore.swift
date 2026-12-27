@@ -69,6 +69,8 @@ final class UsageStore: ObservableObject {
         }
     }
 
+    let gatewayStore: GatewayStore
+
     private let defaults: UserDefaults?
     private let repository: UsageRepository?
     private let codexRepository: CodexUsageRepository?
@@ -93,8 +95,10 @@ final class UsageStore: ObservableObject {
         codexAuth: any ProviderAuthenticating = CodexAuthentication(),
         clock: any DateProvider = SystemDateProvider(),
         network: NetworkMonitor? = NetworkMonitor(),
-        defaults: UserDefaults = .standard
+        defaults: UserDefaults = .standard,
+        gatewayStore: GatewayStore? = nil
     ) {
+        self.gatewayStore = gatewayStore ?? GatewayStore(clock: clock, defaults: defaults)
         self.defaults = defaults
         self.repository = repository
         self.codexRepository = codexRepository
@@ -124,8 +128,10 @@ final class UsageStore: ObservableObject {
         pollInterval: TimeInterval = 30 * 60,
         claudeAuth: any ProviderAuthenticating = FixedAuthentication(signedIn: true),
         codexAuth: any ProviderAuthenticating = FixedAuthentication(signedIn: true),
-        clock: any DateProvider
+        clock: any DateProvider,
+        gatewayStore: GatewayStore? = nil
     ) {
+        self.gatewayStore = gatewayStore ?? GatewayStore(clock: clock, defaults: nil)
         defaults = nil
         creditDisplaySettings = CreditDisplaySettings()
         self.claudeCredits = claudeCredits
@@ -152,8 +158,12 @@ final class UsageStore: ObservableObject {
     func start() {
         guard timer == nil, repository != nil || codexRepository != nil else { return }
 
-        network?.onReconnect = { [weak self] in self?.refreshAfterReconnect() }
+        network?.onReconnect = { [weak self] in
+            self?.gatewayStore.refresh()
+            self?.refreshAfterReconnect()
+        }
         network?.start()
+        gatewayStore.refresh()
 
         isRefreshing = true
         showsRefreshSpinner = true
@@ -172,12 +182,13 @@ final class UsageStore: ObservableObject {
         timer?.tolerance = 10
     }
 
-    /// Refreshes whenever the menu opens, without showing progress UI.
     func refreshSilently() {
+        gatewayStore.refresh()
         scheduleRefresh(manual: true, showsProgress: false)
     }
 
     func refreshManually() {
+        gatewayStore.refresh()
         scheduleRefresh(manual: true)
     }
 
@@ -304,7 +315,6 @@ final class UsageStore: ObservableObject {
     func setCreditGaugeAmount(_ amount: Double?, for provider: UsageProvider) {
         let preference = creditDisplaySettings[provider]
         let sanitized = CreditDisplayPreference.sanitized(amount)
-        // Ignore commit-echoes of the resolved default, so leaving the field alone keeps following the balance.
         guard sanitized != preference.fullGaugeAmount,
             sanitized != preference.resolvedFullGaugeAmount(for: credits(for: provider))
         else { return }
@@ -346,6 +356,7 @@ final class UsageStore: ObservableObject {
 
     private func tick() {
         objectWillChange.send()
+        gatewayStore.refresh(olderThan: pollInterval)
 
         if claudeNeedsRefresh(threshold: pollInterval) || codexNeedsRefresh(threshold: pollInterval) {
             scheduleRefresh(manual: false)
@@ -355,7 +366,6 @@ final class UsageStore: ObservableObject {
     private func scheduleRefresh(manual: Bool, showsProgress: Bool = true) {
         guard repository != nil || codexRepository != nil else { return }
         guard refreshTask == nil else {
-            // Promote an in-flight background refresh to a visible one when the user asks for it.
             if showsProgress { showsRefreshSpinner = true }
             return
         }
@@ -437,12 +447,12 @@ final class UsageStore: ObservableObject {
             case .authentication:
                 if case .authExpired = status {
                 } else {
-                    status = .authExpired("Sign-in unavailable — retrying shortly.")
+                    status = .authExpired("Sign-in unavailable retrying shortly.")
                 }
             case .errorBackoff:
                 if case .failed = status {
                 } else {
-                    status = .failed("Temporary error — waiting before retrying.")
+                    status = .failed("Temporary error waiting before retrying.")
                 }
             case .minimumSpacing:
                 if status != .offline { status = .throttled(until: until) }
@@ -482,12 +492,12 @@ final class UsageStore: ObservableObject {
             case .authentication:
                 if case .authExpired = codexStatus {
                 } else {
-                    codexStatus = .authExpired("Codex sign-in unavailable — retrying later.")
+                    codexStatus = .authExpired("Codex sign-in unavailable retrying later.")
                 }
             case .errorBackoff:
                 if case .failed = codexStatus {
                 } else {
-                    codexStatus = .failed("Codex temporarily unavailable — waiting before retrying.")
+                    codexStatus = .failed("Codex temporarily unavailable waiting before retrying.")
                 }
             case .minimumSpacing:
                 if codexStatus != .offline { codexStatus = .throttled(until: until) }
@@ -608,9 +618,9 @@ extension UsageStore {
             return nil
         case .rateLimited(let until):
             guard let minutes = minutesUntil(until) else { return "Retrying…" }
-            return "Rate limited — retrying in \(minutes)m"
+            return "Rate limited retrying in \(minutes)m"
         case .offline:
-            return "Offline — will refresh when reconnected."
+            return "Offline will refresh when reconnected."
         case .authExpired(let message), .failed(let message):
             return message
         }

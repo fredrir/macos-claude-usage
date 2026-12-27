@@ -13,6 +13,28 @@ enum CreditFormatter {
     }
 }
 
+enum TokenFormatter {
+    static func total(_ count: TokenCount) -> String {
+        "\(short(count.usage.input)) input"
+    }
+
+    static func short(_ tokens: Int) -> String {
+        tokens.formatted(
+            .number.notation(.compactName).precision(.significantDigits(1...3)).locale(Locale(identifier: "en_US"))
+        )
+    }
+
+    static func title(for window: TokenWindow) -> String {
+        let span = window.span
+        switch (span.unit, span.amount) {
+        case (.hours, 1): return "Last hour"
+        case (.hours, let hours): return "Last \(hours) hours"
+        case (.days, 1): return "Last day"
+        case (.days, let days): return "Last \(days) days"
+        }
+    }
+}
+
 enum ResetFormatter {
     static func text(for date: Date?, relativeTo now: Date) -> String? {
         guard let date else { return nil }

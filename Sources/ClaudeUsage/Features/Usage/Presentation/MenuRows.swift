@@ -145,6 +145,31 @@ struct CreditMenuRow: View {
     }
 }
 
+/// Blank until there is a count, but as tall as with one so the menu keeps its size.
+struct TokenMenuRow: View {
+    let reading: GatewayStore.Reading
+
+    var body: some View {
+        HStack(alignment: .firstTextBaseline, spacing: 8) {
+            tokens(\.output, "Output")
+            Spacer(minLength: 8)
+            tokens(\.input, "Input")
+        }
+        .font(MenuMetrics.titleFont)
+        .lineLimit(1)
+        .padding(MenuMetrics.rowInsets)
+        .padding(.vertical, 4)
+        .frame(width: MenuMetrics.contentWidth)
+        .opacity(reading.failure == nil ? 1 : 0.55)
+    }
+
+    private func tokens(_ kind: KeyPath<TokenUsage, Int>, _ label: String) -> Text {
+        guard let usage = reading.count?.usage else { return Text(" ") }
+        let styledLabel = Text(label).foregroundStyle(MenuMetrics.secondaryLabel)
+        return Text("\(TokenFormatter.short(usage[keyPath: kind])) \(styledLabel)")
+    }
+}
+
 struct PlaceholderMenuRow: View {
     let message: String
 
