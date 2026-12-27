@@ -37,21 +37,30 @@ final class UsageStore: ObservableObject {
     @Published private(set) var codexBuckets: [UsageBucket] = []
     @Published private(set) var codexLastUpdated: Date?
     @Published private(set) var codexStatus: Status = .loading
+    @Published private(set) var antigravityBuckets: [UsageBucket] = []
+    @Published private(set) var antigravityLastUpdated: Date?
+    @Published private(set) var antigravityStatus: Status = .loading
     @Published private(set) var claudeCredits: CreditBalance?
     @Published private(set) var codexCredits: CreditBalance?
+    @Published private(set) var antigravityCredits: CreditBalance?
     @Published var pollInterval: TimeInterval {
         didSet { defaults?.set(pollInterval, forKey: "pollInterval") }
     }
     @Published private(set) var claudeIsSignedIn: Bool = false
     @Published private(set) var codexIsSignedIn: Bool = false
+    @Published private(set) var antigravityIsSignedIn: Bool = false
     @Published private(set) var claudeEmail: String?
     @Published private(set) var codexEmail: String?
+    @Published private(set) var antigravityEmail: String?
     @Published private(set) var isSigningInClaude: Bool = false
     @Published private(set) var isSigningInCodex: Bool = false
+    @Published private(set) var isSigningInAntigravity: Bool = false
     @Published private(set) var isSigningOutClaude: Bool = false
     @Published private(set) var isSigningOutCodex: Bool = false
+    @Published private(set) var isSigningOutAntigravity: Bool = false
     @Published private(set) var claudeAuthFeedback: AuthFeedback?
     @Published private(set) var codexAuthFeedback: AuthFeedback?
+    @Published private(set) var antigravityAuthFeedback: AuthFeedback?
     @Published private(set) var isRefreshing: Bool = false
     @Published private(set) var showsRefreshSpinner: Bool = false
     @Published private(set) var gaugeLayout: GaugeLayout {
@@ -74,8 +83,10 @@ final class UsageStore: ObservableObject {
     private let defaults: UserDefaults?
     private let repository: UsageRepository?
     private let codexRepository: CodexUsageRepository?
+    private let antigravityRepository: AntigravityUsageRepository?
     private let claudeAuth: any ProviderAuthenticating
     private let codexAuth: any ProviderAuthenticating
+    private let antigravityAuth: any ProviderAuthenticating
     private let clock: any DateProvider
     private let network: NetworkMonitor?
     private var refreshTask: Task<Void, Never>?
@@ -91,8 +102,10 @@ final class UsageStore: ObservableObject {
     init(
         repository: UsageRepository = UsageRepository(),
         codexRepository: CodexUsageRepository = CodexUsageRepository(),
+        antigravityRepository: AntigravityUsageRepository = AntigravityUsageRepository(),
         claudeAuth: any ProviderAuthenticating = ClaudeAuthentication(),
         codexAuth: any ProviderAuthenticating = CodexAuthentication(),
+        antigravityAuth: any ProviderAuthenticating = AntigravityAuthentication(),
         clock: any DateProvider = SystemDateProvider(),
         network: NetworkMonitor? = NetworkMonitor(),
         defaults: UserDefaults = .standard,
@@ -102,8 +115,10 @@ final class UsageStore: ObservableObject {
         self.defaults = defaults
         self.repository = repository
         self.codexRepository = codexRepository
+        self.antigravityRepository = antigravityRepository
         self.claudeAuth = claudeAuth
         self.codexAuth = codexAuth
+        self.antigravityAuth = antigravityAuth
         self.clock = clock
         self.network = network
         let stored = defaults.double(forKey: "pollInterval")
@@ -119,15 +134,20 @@ final class UsageStore: ObservableObject {
     init(
         fixture buckets: [UsageBucket],
         codexBuckets: [UsageBucket] = [],
+        antigravityBuckets: [UsageBucket] = [],
         claudeCredits: CreditBalance? = nil,
         codexCredits: CreditBalance? = nil,
+        antigravityCredits: CreditBalance? = nil,
         lastUpdated: Date,
         codexLastUpdated: Date? = nil,
+        antigravityLastUpdated: Date? = nil,
         status: Status = .ok,
         codexStatus: Status = .ok,
+        antigravityStatus: Status = .ok,
         pollInterval: TimeInterval = 30 * 60,
         claudeAuth: any ProviderAuthenticating = FixedAuthentication(signedIn: true),
         codexAuth: any ProviderAuthenticating = FixedAuthentication(signedIn: true),
+        antigravityAuth: any ProviderAuthenticating = FixedAuthentication(signedIn: true),
         clock: any DateProvider,
         gatewayStore: GatewayStore? = nil
     ) {
@@ -136,11 +156,14 @@ final class UsageStore: ObservableObject {
         creditDisplaySettings = CreditDisplaySettings()
         self.claudeCredits = claudeCredits
         self.codexCredits = codexCredits
+        self.antigravityCredits = antigravityCredits
         repository = nil
         codexRepository = nil
+        antigravityRepository = nil
         network = nil
         self.claudeAuth = claudeAuth
         self.codexAuth = codexAuth
+        self.antigravityAuth = antigravityAuth
         self.clock = clock
         self.pollInterval = pollInterval
         self.buckets = buckets
@@ -149,14 +172,19 @@ final class UsageStore: ObservableObject {
         self.codexBuckets = codexBuckets
         self.codexLastUpdated = codexLastUpdated ?? (codexBuckets.isEmpty && codexCredits == nil ? nil : lastUpdated)
         self.codexStatus = codexStatus
+        self.antigravityBuckets = antigravityBuckets
+        self.antigravityLastUpdated =
+            antigravityLastUpdated ?? (antigravityBuckets.isEmpty && antigravityCredits == nil ? nil : lastUpdated)
+        self.antigravityStatus = antigravityStatus
         var gaugeLayout = GaugeLayout()
         gaugeLayout.discover(buckets, from: .claude)
         gaugeLayout.discover(codexBuckets, from: .codex)
+        gaugeLayout.discover(antigravityBuckets, from: .antigravity)
         self.gaugeLayout = gaugeLayout
     }
 
     func start() {
-        guard timer == nil, repository != nil || codexRepository != nil else { return }
+        guard timer == nil, repository != nil || codexRepository != nil || antigravityRepository != nil else { return }
 
         network?.onReconnect = { [weak self] in
             self?.gatewayStore.refresh()
@@ -193,21 +221,40 @@ final class UsageStore: ObservableObject {
     }
 
     private func refreshAfterReconnect() {
-        guard status == .offline || codexStatus == .offline else { return }
+        guard status == .offline || codexStatus == .offline || antigravityStatus == .offline else { return }
         Log.write("network: reconnected, refreshing")
         scheduleRefresh(manual: true)
     }
 
     func refreshAuthState() async {
-        let claudeSignedIn = await claudeAuth.isSignedIn()
-        let codexSignedIn = await codexAuth.isSignedIn()
-        claudeEmail = await claudeAuth.accountLabel()
-        codexEmail = await codexAuth.accountLabel()
-        claudeIsSignedIn = claudeSignedIn
-        codexIsSignedIn = codexSignedIn
+        async let claudeSignedIn = claudeAuth.isSignedIn()
+        async let codexSignedIn = codexAuth.isSignedIn()
+        async let antigravitySignedIn = antigravityAuth.isSignedIn()
+        let (isClaudeSignedIn, isCodexSignedIn, isAntigravitySignedIn) = await (
+            claudeSignedIn,
+            codexSignedIn,
+            antigravitySignedIn
+        )
 
-        if !claudeSignedIn { clearClaude() }
-        if !codexSignedIn { clearCodex() }
+        async let resolvedClaudeEmail = claudeAuth.accountLabel()
+        async let resolvedCodexEmail = codexAuth.accountLabel()
+        async let resolvedAntigravityEmail = antigravityAuth.accountLabel()
+        let (claudeLabel, codexLabel, antigravityLabel) = await (
+            resolvedClaudeEmail,
+            resolvedCodexEmail,
+            resolvedAntigravityEmail
+        )
+
+        claudeEmail = claudeLabel
+        codexEmail = codexLabel
+        antigravityEmail = antigravityLabel
+        claudeIsSignedIn = isClaudeSignedIn
+        codexIsSignedIn = isCodexSignedIn
+        antigravityIsSignedIn = isAntigravitySignedIn
+
+        if !isClaudeSignedIn { clearClaude() }
+        if !isCodexSignedIn { clearCodex() }
+        if !isAntigravitySignedIn { clearAntigravity() }
     }
 
     func signInClaude() {
@@ -300,6 +347,51 @@ final class UsageStore: ObservableObject {
         Task { await codexAuth.cancelSignIn() }
     }
 
+    func signInAntigravity() {
+        guard !isSigningInAntigravity else { return }
+        isSigningInAntigravity = true
+        antigravityAuthFeedback = nil
+
+        Task {
+            defer { isSigningInAntigravity = false }
+            do {
+                try await antigravityAuth.signIn()
+                await antigravityRepository?.allowImmediateRefresh()
+                await refreshAuthState()
+                Log.write("antigravity sign-in: succeeded")
+                refreshManually()
+            } catch {
+                antigravityAuthFeedback = Self.signInFeedback(for: error)
+                Log.write("antigravity sign-in: failed \(error.localizedDescription)")
+            }
+        }
+    }
+
+    func signOutAntigravity() {
+        guard !isSigningOutAntigravity else { return }
+        isSigningOutAntigravity = true
+        antigravityAuthFeedback = nil
+
+        Task {
+            defer { isSigningOutAntigravity = false }
+            do {
+                try await antigravityAuth.signOut()
+                await antigravityRepository?.clearCachedUsage()
+                await refreshAuthState()
+                antigravityAuthFeedback = AuthFeedback(kind: .info, message: "Signed out.")
+                Log.write("antigravity sign-out: succeeded")
+            } catch {
+                antigravityAuthFeedback = Self.signOutFeedback(for: error)
+                Log.write("antigravity sign-out: failed \(error.localizedDescription)")
+            }
+        }
+    }
+
+    func cancelAntigravitySignIn() {
+        guard isSigningInAntigravity else { return }
+        Task { await antigravityAuth.cancelSignIn() }
+    }
+
     func setGauge(_ id: GaugeEntry.ID, shown: Bool, in placement: GaugePlacement) {
         gaugeLayout.setShown(shown, in: placement, for: id)
     }
@@ -354,17 +446,28 @@ final class UsageStore: ObservableObject {
         if codexStatus != .signedOut { codexStatus = .signedOut }
     }
 
+    private func clearAntigravity() {
+        antigravityBuckets = []
+        antigravityCredits = nil
+        antigravityLastUpdated = nil
+        antigravityEmail = nil
+        if antigravityStatus != .signedOut { antigravityStatus = .signedOut }
+    }
+
     private func tick() {
         objectWillChange.send()
         gatewayStore.refresh(olderThan: pollInterval)
 
-        if claudeNeedsRefresh(threshold: pollInterval) || codexNeedsRefresh(threshold: pollInterval) {
+        if claudeNeedsRefresh(threshold: pollInterval)
+            || codexNeedsRefresh(threshold: pollInterval)
+            || antigravityNeedsRefresh(threshold: pollInterval)
+        {
             scheduleRefresh(manual: false)
         }
     }
 
     private func scheduleRefresh(manual: Bool, showsProgress: Bool = true) {
-        guard repository != nil || codexRepository != nil else { return }
+        guard repository != nil || codexRepository != nil || antigravityRepository != nil else { return }
         guard refreshTask == nil else {
             if showsProgress { showsRefreshSpinner = true }
             return
@@ -385,16 +488,23 @@ final class UsageStore: ObservableObject {
         await refreshAuthState()
         async let claudeSnapshot = repository?.loadCachedSnapshot()
         async let codexSnapshot = codexRepository?.loadCachedSnapshot()
+        async let antigravitySnapshot = antigravityRepository?.loadCachedSnapshot()
 
-        let (cachedClaude, cachedCodex) = await (claudeSnapshot, codexSnapshot)
+        let (cachedClaude, cachedCodex, cachedAntigravity) = await (
+            claudeSnapshot,
+            codexSnapshot,
+            antigravitySnapshot
+        )
         if claudeIsSignedIn, let cachedClaude { apply(cachedClaude) }
         if codexIsSignedIn, let cachedCodex { applyCodex(cachedCodex) }
+        if antigravityIsSignedIn, let cachedAntigravity { applyAntigravity(cachedAntigravity) }
     }
 
     func performRefresh(manual: Bool) async {
         enum ProviderResult: Sendable {
             case claude(UsageRefreshOutcome)
             case codex(UsageRefreshOutcome)
+            case antigravity(UsageRefreshOutcome)
         }
 
         await refreshAuthState()
@@ -402,6 +512,7 @@ final class UsageStore: ObservableObject {
         if let network, !network.isOnline {
             if claudeIsSignedIn { status = .offline }
             if codexIsSignedIn { codexStatus = .offline }
+            if antigravityIsSignedIn { antigravityStatus = .offline }
             Log.write("fetch: skipped, offline")
             return
         }
@@ -416,6 +527,10 @@ final class UsageStore: ObservableObject {
                 Log.write("codex fetch: requesting (\(reason))")
                 group.addTask { .codex(await codexRepository.refresh(force: manual)) }
             }
+            if let antigravityRepository, antigravityIsSignedIn {
+                Log.write("antigravity fetch: requesting (\(reason))")
+                group.addTask { .antigravity(await antigravityRepository.refresh(force: manual)) }
+            }
 
             for await result in group {
                 switch result {
@@ -423,6 +538,8 @@ final class UsageStore: ObservableObject {
                     applyClaude(outcome)
                 case .codex(let outcome):
                     applyCodex(outcome)
+                case .antigravity(let outcome):
+                    applyAntigravity(outcome)
                 }
             }
         }
@@ -532,12 +649,68 @@ final class UsageStore: ObservableObject {
         gaugeLayout.discover(snapshot.buckets, from: .codex)
     }
 
+    private func applyAntigravity(_ outcome: UsageRefreshOutcome) {
+        switch outcome {
+        case .updated(let snapshot):
+            applyAntigravity(snapshot)
+            antigravityStatus = .ok
+            Log.write(
+                "antigravity fetch: success, \(antigravityBuckets.count) window(s)"
+                    + antigravityBuckets.map {
+                        "\($0.title) \(Int($0.remaining.rounded()))% left"
+                    }.joined(separator: ", ")
+            )
+
+        case .deferred(let until, let restriction):
+            switch restriction {
+            case .serverRateLimit:
+                antigravityStatus = .rateLimited(until: until)
+            case .authentication:
+                if case .authExpired = antigravityStatus {
+                } else {
+                    antigravityStatus = .authExpired("Antigravity sign-in unavailable retrying later.")
+                }
+            case .errorBackoff:
+                if case .failed = antigravityStatus {
+                } else {
+                    antigravityStatus = .failed("Antigravity temporarily unavailable waiting before retrying.")
+                }
+            case .minimumSpacing:
+                if antigravityStatus != .offline { antigravityStatus = .throttled(until: until) }
+            }
+            Log.write("antigravity fetch: deferred until \(Self.clockText(until)) (\(restriction.rawValue))")
+
+        case .authenticationFailed(let message):
+            antigravityStatus = .authExpired(message)
+            Log.write("antigravity fetch: authentication failed \(message)")
+
+        case .offline(let message):
+            antigravityStatus = .offline
+            Log.write("antigravity fetch: offline \(message)")
+
+        case .failed(let message):
+            antigravityStatus = .failed(message)
+            Log.write("antigravity fetch: failed \(message)")
+        }
+    }
+
+    private func applyAntigravity(_ snapshot: UsageSnapshot) {
+        antigravityBuckets = snapshot.buckets
+        antigravityCredits = snapshot.credits
+        antigravityLastUpdated = snapshot.fetchedAt
+        gaugeLayout.discover(snapshot.buckets, from: .antigravity)
+    }
+
     private func claudeNeedsRefresh(threshold: TimeInterval) -> Bool {
         claudeIsSignedIn && needsRefresh(lastUpdated: lastUpdated, threshold: threshold)
     }
 
     private func codexNeedsRefresh(threshold: TimeInterval) -> Bool {
         codexIsSignedIn && needsRefresh(lastUpdated: codexLastUpdated, threshold: threshold)
+    }
+
+    private func antigravityNeedsRefresh(threshold: TimeInterval) -> Bool {
+        antigravityIsSignedIn && needsRefresh(lastUpdated: antigravityLastUpdated, threshold: threshold)
     }
 
     private func needsRefresh(lastUpdated: Date?, threshold: TimeInterval) -> Bool {
@@ -558,6 +731,7 @@ extension UsageStore {
         switch provider {
         case .claude: claudeCredits
         case .codex: codexCredits
+        case .antigravity: antigravityCredits
         }
     }
 
@@ -576,6 +750,15 @@ extension UsageStore {
         switch provider {
         case .claude: buckets
         case .codex: codexBuckets
+        case .antigravity: antigravityBuckets
+        }
+    }
+
+    func isStale(for provider: UsageProvider) -> Bool {
+        switch provider {
+        case .claude: isStale
+        case .codex: codexIsStale
+        case .antigravity: antigravityIsStale
         }
     }
 
@@ -608,6 +791,22 @@ extension UsageStore {
 
     var codexStatusIsWarning: Bool {
         statusIsWarning(for: codexStatus, isStale: codexIsStale)
+    }
+
+    var antigravityStatusMessage: String? {
+        statusMessage(for: antigravityStatus, lastUpdated: antigravityLastUpdated)
+    }
+
+    var antigravityIsStale: Bool {
+        isStale(lastUpdated: antigravityLastUpdated)
+    }
+
+    var antigravityStatusIcon: String {
+        statusIcon(for: antigravityStatus, isStale: antigravityIsStale)
+    }
+
+    var antigravityStatusIsWarning: Bool {
+        statusIsWarning(for: antigravityStatus, isStale: antigravityIsStale)
     }
 
     private func statusMessage(for status: Status, lastUpdated: Date?) -> String? {

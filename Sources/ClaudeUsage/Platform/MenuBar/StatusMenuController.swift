@@ -69,6 +69,7 @@ final class StatusMenuController: NSObject {
                 refresh: { [store] in store.refreshManually() },
                 signInClaude: store.claudeIsSignedIn ? nil : { [store] in store.signInClaude() },
                 signInCodex: store.codexIsSignedIn ? nil : { [store] in store.signInCodex() },
+                signInAntigravity: store.antigravityIsSignedIn ? nil : { [store] in store.signInAntigravity() },
                 settings: (target: self, action: #selector(showSettings)),
                 quit: (target: self, action: #selector(quit))
             )
@@ -114,10 +115,10 @@ final class StatusMenuController: NSObject {
             let detail = reading.failure ?? TokenFormatter.title(for: gateway.window)
             return "\(gateway.name): \(TokenFormatter.total(count)) (\(detail))"
         }
-        lines += [store.statusMessage, store.codexStatusMessage].compactMap(\.self)
+        lines += [store.statusMessage, store.codexStatusMessage, store.antigravityStatusMessage].compactMap(\.self)
 
         guard lines.isEmpty else { return lines.joined(separator: "\n") }
-        return store.claudeIsSignedIn || store.codexIsSignedIn
+        return store.claudeIsSignedIn || store.codexIsSignedIn || store.antigravityIsSignedIn
             ? "Claude Usage"
             : "Claude Usage not signed in"
     }

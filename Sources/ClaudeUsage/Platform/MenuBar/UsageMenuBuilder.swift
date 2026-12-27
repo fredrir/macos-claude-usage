@@ -8,6 +8,7 @@ enum UsageMenuBuilder {
         var refresh: () -> Void
         var signInClaude: (() -> Void)?
         var signInCodex: (() -> Void)?
+        var signInAntigravity: (() -> Void)?
         var settings: (target: AnyObject, action: Selector)?
         var quit: (target: AnyObject, action: Selector)?
     }
@@ -75,6 +76,23 @@ enum UsageMenuBuilder {
                 isSigningIn: store.isSigningInCodex,
                 authFailure: store.codexAuthFeedback?.failure
             )
+        case .antigravity:
+            appendProvider(
+                to: menu,
+                store: store,
+                title: provider.displayName,
+                buckets: store.antigravityBuckets,
+                visibleBuckets: store.buckets(from: provider, in: .menu),
+                isStale: store.antigravityIsStale,
+                statusMessage: store.antigravityStatusMessage,
+                statusIcon: store.antigravityStatusIcon,
+                statusIsWarning: store.antigravityStatusIsWarning,
+                now: store.now,
+                refresh: refresh,
+                signIn: actions.signInAntigravity,
+                isSigningIn: store.isSigningInAntigravity,
+                authFailure: store.antigravityAuthFeedback?.failure
+            )
         }
 
         if store.creditDisplaySettings[provider].placements.contains(.menu) {
@@ -83,7 +101,7 @@ enum UsageMenuBuilder {
                     CreditMenuRow(
                         credits: store.credits(for: provider),
                         remainingFraction: store.creditFraction(for: provider),
-                        dimmed: provider == .claude ? store.isStale : store.codexIsStale
+                        dimmed: store.isStale(for: provider)
                     )))
         }
     }

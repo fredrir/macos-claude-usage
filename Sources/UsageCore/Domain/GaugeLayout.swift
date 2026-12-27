@@ -3,11 +3,13 @@ import Foundation
 public enum UsageProvider: String, Codable, CaseIterable, Sendable {
     case claude
     case codex
+    case antigravity
 
     public var displayName: String {
         switch self {
         case .claude: "Claude"
         case .codex: "Codex"
+        case .antigravity: "Antigravity"
         }
     }
 }
@@ -109,7 +111,7 @@ public struct GaugeLayout: Codable, Equatable, Sendable {
         let inMenuBar =
             switch provider {
             case .claude: bucket.role == .session || bucket.role == .fable
-            case .codex: index == 0
+            case .codex, .antigravity: index == 0
             }
         return inMenuBar ? [.menuBar, .menu] : [.menu]
     }

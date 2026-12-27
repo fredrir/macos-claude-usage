@@ -72,21 +72,40 @@ public struct CreditDisplayPreference: Codable, Equatable, Sendable {
 public struct CreditDisplaySettings: Codable, Equatable, Sendable {
     public var claude = CreditDisplayPreference()
     public var codex = CreditDisplayPreference()
+    public var antigravity = CreditDisplayPreference()
 
     public init() {}
+
+    public init(from decoder: any Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        claude =
+            try container.decodeIfPresent(CreditDisplayPreference.self, forKey: .claude) ?? CreditDisplayPreference()
+        codex = try container.decodeIfPresent(CreditDisplayPreference.self, forKey: .codex) ?? CreditDisplayPreference()
+        antigravity =
+            try container.decodeIfPresent(CreditDisplayPreference.self, forKey: .antigravity)
+            ?? CreditDisplayPreference()
+    }
 
     public subscript(provider: UsageProvider) -> CreditDisplayPreference {
         get {
             switch provider {
             case .claude: claude
             case .codex: codex
+            case .antigravity: antigravity
             }
         }
         set {
             switch provider {
             case .claude: claude = newValue
             case .codex: codex = newValue
+            case .antigravity: antigravity = newValue
             }
         }
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case claude
+        case codex
+        case antigravity
     }
 }

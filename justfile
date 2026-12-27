@@ -19,7 +19,10 @@ dump:
     ClaudeUsage --dump
 
 dump-codex:
-    ClaudeUsage --dump-codex 
+    ClaudeUsage --dump-codex
+
+dump-antigravity:
+    ClaudeUsage --dump-antigravity
 
 verify-refresh:
     ClaudeUsage --verify-refresh

@@ -12,5 +12,9 @@ enum AppPaths {
     static var pollingState: URL { supportDirectory.appendingPathComponent("polling-state.json") }
     static var codexCachedPayload: URL { supportDirectory.appendingPathComponent("codex-usage.json") }
     static var codexPollingState: URL { supportDirectory.appendingPathComponent("codex-polling-state.json") }
+    static var antigravityCachedPayload: URL { supportDirectory.appendingPathComponent("antigravity-usage.json") }
+    static var antigravityPollingState: URL {
+        supportDirectory.appendingPathComponent("antigravity-polling-state.json")
+    }
     static var refreshLock: URL { supportDirectory.appendingPathComponent("refresh.lock") }
 }

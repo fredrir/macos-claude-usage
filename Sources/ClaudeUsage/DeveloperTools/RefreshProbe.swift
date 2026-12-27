@@ -49,6 +49,7 @@ enum RefreshProbe {
                 refresh: { flag.refreshed = true },
                 signInClaude: nil,
                 signInCodex: nil,
+                signInAntigravity: nil,
                 settings: nil,
                 quit: nil
             )

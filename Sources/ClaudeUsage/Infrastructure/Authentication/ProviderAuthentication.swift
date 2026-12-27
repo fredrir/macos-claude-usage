@@ -24,6 +24,14 @@ struct CodexAuthentication: ProviderAuthenticating {
     func cancelSignIn() async { await CodexAuthManager.shared.cancelSignIn() }
 }
 
+struct AntigravityAuthentication: ProviderAuthenticating {
+    func isSignedIn() async -> Bool { await AntigravityAuthManager.shared.isSignedIn() }
+    func accountLabel() async -> String? { await AntigravityAuthManager.shared.accountLabel() }
+    func signIn() async throws { try await AntigravityAuthManager.shared.startSignIn() }
+    func signOut() async throws { try await AntigravityAuthManager.shared.signOut() }
+    func cancelSignIn() async { await AntigravityAuthManager.shared.cancelSignIn() }
+}
+
 /// Fixed sign-in state for previews, fixtures and tests.
 struct FixedAuthentication: ProviderAuthenticating {
     var signedIn = false

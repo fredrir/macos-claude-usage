@@ -41,6 +41,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             return
         }
 
+        if CommandLine.arguments.contains("--dump-antigravity") {
+            dumpAntigravityBuckets()
+            return
+        }
+
         if CommandLine.arguments.contains("--verify-refresh") {
             exit(RefreshProbe.run() ? 0 : 1)
         }
@@ -66,6 +71,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     private static var isCommandLineInvocation: Bool {
         CommandLine.arguments.contains("--dump") || CommandLine.arguments.contains("--dump-codex")
+            || CommandLine.arguments.contains("--dump-antigravity")
             || CommandLine.arguments.contains("--screenshot")
             || CommandLine.arguments.contains("--verify-refresh")
     }
@@ -101,6 +107,23 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 let buckets = CodexRateLimitsMapper().buckets(from: result.response)
                 if buckets.isEmpty {
                     print("No populated Codex limit windows in the response.")
+                }
+                printBuckets(buckets)
+            } catch {
+                print("error: \(error.localizedDescription)")
+                exit(1)
+            }
+            exit(0)
+        }
+    }
+
+    private func dumpAntigravityBuckets() {
+        Task {
+            do {
+                let result = try await AntigravityUsageClient().fetch()
+                let buckets = AntigravityUsageMapper().buckets(from: result.response)
+                if buckets.isEmpty {
+                    print("No populated Antigravity limit windows in the response.")
                 }
                 printBuckets(buckets)
             } catch {

@@ -109,6 +109,20 @@ struct SettingsView: View {
                     cancelSignIn: { store.cancelCodexSignIn() }
                 )
             }
+
+            Section("Antigravity Account") {
+                AccountRow(
+                    isSignedIn: store.antigravityIsSignedIn,
+                    isSigningIn: store.isSigningInAntigravity,
+                    isSigningOut: store.isSigningOutAntigravity,
+                    connectedTitle: store.antigravityEmail ?? "Connected",
+                    disconnectedDetail: "Sign in with your browser to track Antigravity limits",
+                    feedback: store.antigravityAuthFeedback,
+                    signIn: { store.signInAntigravity() },
+                    signOut: { store.signOutAntigravity() },
+                    cancelSignIn: { store.cancelAntigravitySignIn() }
+                )
+            }
         }
         .formStyle(.grouped)
         .frame(width: 440)
@@ -160,7 +174,7 @@ private struct CreditSettingsRow: View {
                     .multilineTextAlignment(.trailing)
                     .frame(width: 90)
                     .accessibilityLabel("\(provider.displayName) full gauge amount")
-                    Text(store.credits(for: provider)?.currency ?? (provider == .codex ? "credits" : "currency units"))
+                    Text(store.credits(for: provider)?.currency ?? (provider == .claude ? "currency units" : "credits"))
                         .foregroundStyle(.secondary)
                 }
                 .font(.caption)

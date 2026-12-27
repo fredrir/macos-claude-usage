@@ -1,6 +1,6 @@
 # Claude Usage
 
-A macOS menu bar app showing how much Claude Code and Codex quota you have left.
+A macOS menu bar app showing how much Claude Code, Codex, and Antigravity quota you have left.
 
 Requires macOS 26 or later.
 
