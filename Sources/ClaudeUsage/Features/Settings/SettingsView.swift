@@ -42,45 +42,18 @@ struct SettingsView: View {
                     CreditSettingsRow(provider: provider, store: store)
                 }
             } header: {
-                HStack(spacing: GaugeRow.columnSpacing) {
+                HStack(spacing: PlacementToggles.columnSpacing) {
                     Text("Credits")
                     Spacer()
                     ForEach(GaugePlacement.allCases, id: \.self) { placement in
                         Text(placement.columnTitle)
                             .font(.system(size: 11))
-                            .frame(width: GaugeRow.columnWidth)
+                            .frame(width: PlacementToggles.columnWidth)
                     }
                 }
             }
 
-            GatewaysSection(gateways: store.gatewayStore)
-
-            Section {
-                if store.gaugeLayout.entries.isEmpty {
-                    Text("Sign in to an account to choose which limits to show.")
-                        .foregroundStyle(.secondary)
-                } else {
-                    ForEach(store.gaugeLayout.entries) { entry in
-                        GaugeRow(
-                            entry: entry,
-                            setShown: { store.setGauge(entry.id, shown: $0, in: $1) }
-                        )
-                    }
-                    .onMove { store.moveGauges(fromOffsets: $0, toOffset: $1) }
-                }
-            } header: {
-                HStack(spacing: GaugeRow.columnSpacing) {
-                    Text("Limits")
-                    Spacer()
-                    ForEach(GaugePlacement.allCases, id: \.self) { placement in
-                        Text(placement.columnTitle)
-                            .font(.system(size: 11))
-                            .foregroundStyle(.secondary)
-                            .frame(width: GaugeRow.columnWidth)
-                    }
-                    Color.clear.frame(width: GaugeRow.handleWidth, height: 0)
-                }
-            }
+            AppearanceSection(store: store, gateways: store.gatewayStore)
 
             Section("Claude Account") {
                 AccountRow(
@@ -123,6 +96,8 @@ struct SettingsView: View {
                     cancelSignIn: { store.cancelAntigravitySignIn() }
                 )
             }
+
+            GatewaysSection(gateways: store.gatewayStore)
         }
         .formStyle(.grouped)
         .frame(width: 440)
@@ -142,7 +117,7 @@ private struct CreditSettingsRow: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
-            HStack(spacing: GaugeRow.columnSpacing) {
+            HStack(spacing: PlacementToggles.columnSpacing) {
                 VStack(alignment: .leading, spacing: 2) {
                     Text(provider.displayName)
                     Text(CreditFormatter.text(for: store.credits(for: provider)))
@@ -194,7 +169,95 @@ private struct CreditSettingsRow: View {
     }
 }
 
+private struct AppearanceSection: View {
+    private struct Item: Identifiable {
+        let id: String
+        let title: String
+        let placements: Set<GaugePlacement>
+        let setShown: (Bool, GaugePlacement) -> Void
+    }
+
+    @ObservedObject var store: UsageStore
+    @ObservedObject var gateways: GatewayStore
+
+    private var items: [Item] {
+        let limitItems = store.gaugeLayout.entries.map { entry in
+            Item(
+                id: "limit/\(entry.id)",
+                title: "\(entry.provider.displayName): \(entry.title)",
+                placements: entry.placements,
+                setShown: { store.setGauge(entry.id, shown: $0, in: $1) }
+            )
+        }
+        let gatewayItems = gateways.gateways.map { gateway in
+            Item(
+                id: "gateway/\(gateway.id.uuidString)",
+                title: "\(gateway.name): token usage",
+                placements: gateway.placements,
+                setShown: { gateways.setShown($0, in: $1, for: gateway) }
+            )
+        }
+
+        return (limitItems + gatewayItems).sorted { left, right in
+            let order = left.title.localizedStandardCompare(right.title)
+            if order != .orderedSame { return order == .orderedAscending }
+            return left.id < right.id
+        }
+    }
+
+    var body: some View {
+        Section {
+            if items.isEmpty {
+                Text("Sign in to an account or add a gateway to choose what to show.")
+                    .foregroundStyle(.secondary)
+            } else {
+                ForEach(items) { item in
+                    AppearanceRow(
+                        title: item.title,
+                        placements: item.placements,
+                        setShown: item.setShown
+                    )
+                }
+            }
+        } header: {
+            HStack(spacing: PlacementToggles.columnSpacing) {
+                Text("Appearance")
+                Spacer()
+                ForEach(GaugePlacement.allCases, id: \.self) { placement in
+                    Text(placement.columnTitle)
+                        .font(.system(size: 11))
+                        .frame(width: PlacementToggles.columnWidth)
+                }
+            }
+        }
+    }
+}
+
+private struct AppearanceRow: View {
+    let title: String
+    let placements: Set<GaugePlacement>
+    let setShown: (Bool, GaugePlacement) -> Void
+
+    var body: some View {
+        HStack(spacing: PlacementToggles.columnSpacing) {
+            Text(title)
+                .font(.system(size: 13))
+
+            Spacer()
+
+            PlacementToggles(
+                label: title,
+                placements: placements,
+                setShown: setShown
+            )
+        }
+    }
+}
+
 struct PlacementToggles: View {
+    static let columnWidth: CGFloat = 36
+    static let columnSpacing: CGFloat = 8
+
     let label: String
     let placements: Set<GaugePlacement>
     let setShown: (Bool, GaugePlacement) -> Void
@@ -208,40 +271,8 @@ struct PlacementToggles: View {
             .toggleStyle(.checkbox)
             .labelsHidden()
             .help(placement.accessibilityTitle)
-            .frame(width: GaugeRow.columnWidth)
+            .frame(width: Self.columnWidth)
         }
-    }
-}
-
-struct GaugeRow: View {
-    static let columnWidth: CGFloat = 36
-    static let columnSpacing: CGFloat = 8
-    static let handleWidth: CGFloat = 16
-
-    let entry: GaugeEntry
-    let setShown: (Bool, GaugePlacement) -> Void
-
-    var body: some View {
-        HStack(spacing: Self.columnSpacing) {
-            VStack(alignment: .leading, spacing: 2) {
-                Text(entry.provider.displayName + ": " + entry.title)
-                    .font(.system(size: 13))
-            }
-
-            Spacer()
-
-            PlacementToggles(
-                label: "\(entry.provider.displayName) \(entry.title)",
-                placements: entry.placements,
-                setShown: setShown
-            )
-
-            Image(systemName: "line.3.horizontal")
-                .foregroundStyle(.tertiary)
-                .frame(width: Self.handleWidth)
-                .accessibilityHidden(true)
-        }
-        .contentShape(Rectangle())
     }
 }
 

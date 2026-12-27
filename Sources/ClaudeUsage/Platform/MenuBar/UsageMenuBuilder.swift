@@ -17,12 +17,16 @@ enum UsageMenuBuilder {
         menu.removeAllItems()
         menu.autoenablesItems = false
 
-        for (index, provider) in store.gaugeLayout.menuProviderOrder.enumerated() {
+        let visibleProviders = store.gaugeLayout.menuProviderOrder.filter {
+            shouldShowSection(for: $0, in: store)
+        }
+
+        for (index, provider) in visibleProviders.enumerated() {
             appendSection(for: provider, to: menu, store: store, actions: actions, isFirst: index == 0)
             menu.addItem(.separator())
         }
 
-        appendTokenUsage(to: menu, store: store)
+        appendTokenUsage(to: menu, store: store, refresh: visibleProviders.isEmpty ? actions.refresh : nil)
 
         if let settings = actions.settings {
             menu.addItem(command("Settings…", key: ",", target: settings.target, action: settings.action))
@@ -30,6 +34,23 @@ enum UsageMenuBuilder {
         if let quit = actions.quit {
             menu.addItem(command("Quit", key: "q", target: quit.target, action: quit.action))
         }
+    }
+
+    private static func shouldShowSection(for provider: UsageProvider, in store: UsageStore) -> Bool {
+        if store.creditDisplaySettings[provider].placements.contains(.menu) {
+            return true
+        }
+
+        if !store.buckets(from: provider).isEmpty {
+            return !store.buckets(from: provider, in: .menu).isEmpty
+        }
+
+        let hasKnownLimits = store.gaugeLayout.entries.contains { $0.provider == provider }
+        if store.isSignedIn(for: provider) && hasKnownLimits {
+            return !store.gaugeLayout.bucketIDs(from: provider, in: .menu).isEmpty
+        }
+
+        return true
     }
 
     private static func appendSection(
@@ -106,12 +127,12 @@ enum UsageMenuBuilder {
         }
     }
 
-    private static func appendTokenUsage(to menu: NSMenu, store: UsageStore) {
+    private static func appendTokenUsage(to menu: NSMenu, store: UsageStore, refresh: (() -> Void)? = nil) {
         let gateways = store.gatewayStore.gateways(in: .menu)
         guard !gateways.isEmpty else { return }
 
-        for gateway in gateways {
-            menu.addItem(row(ProviderHeaderRow(title: gateway.name, store: store)))
+        for (index, gateway) in gateways.enumerated() {
+            menu.addItem(row(ProviderHeaderRow(title: gateway.name, store: store, refresh: index == 0 ? refresh : nil)))
             let reading = store.gatewayStore.reading(for: gateway)
             if reading.count != nil || reading.failure == nil {
                 menu.addItem(row(TokenMenuRow(reading: reading)))
@@ -160,10 +181,6 @@ enum UsageMenuBuilder {
                 menu.addItem(row(SignInMenuRow(isSigningIn: isSigningIn, signIn: signIn)))
             }
         } else {
-            if visibleBuckets.isEmpty {
-                menu.addItem(row(PlaceholderMenuRow(message: "All limits hidden in Settings")))
-            }
-
             for bucket in visibleBuckets {
                 menu.addItem(row(BucketMenuRow(bucket: bucket, dimmed: isStale, now: now)))
             }

@@ -762,6 +762,14 @@ extension UsageStore {
         }
     }
 
+    func isSignedIn(for provider: UsageProvider) -> Bool {
+        switch provider {
+        case .claude: claudeIsSignedIn
+        case .codex: codexIsSignedIn
+        case .antigravity: antigravityIsSignedIn
+        }
+    }
+
     func bucket(for entry: GaugeEntry) -> UsageBucket? {
         buckets(from: entry.provider).first { $0.id == entry.bucketID }
     }
