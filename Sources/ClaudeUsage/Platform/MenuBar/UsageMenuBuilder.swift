@@ -134,8 +134,8 @@ enum UsageMenuBuilder {
         for (index, gateway) in gateways.enumerated() {
             menu.addItem(row(ProviderHeaderRow(title: gateway.name, store: store, refresh: index == 0 ? refresh : nil)))
             let reading = store.gatewayStore.reading(for: gateway)
-            if reading.count != nil || reading.failure == nil {
-                menu.addItem(row(TokenMenuRow(reading: reading)))
+            if reading.timeline != nil || reading.count != nil || reading.failure == nil {
+                menu.addItem(row(TokenMenuRow(reading: reading, window: gateway.window)))
             }
             if let failure = reading.failure {
                 menu.addItem(row(StatusMenuRow(message: failure, systemImage: "exclamationmark.triangle")))

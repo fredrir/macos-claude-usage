@@ -24,7 +24,7 @@ enum GatewayError: LocalizedError, Sendable {
 }
 
 enum LoggedUsage: Equatable, Sendable {
-    case counted(TokenUsage)
+    case counted(usage: TokenUsage, events: [TokenLogEvent])
     case tooMany(requests: Int?)
 }
 
@@ -36,7 +36,7 @@ protocol TokenUsageFetching: Sendable {
 
 struct GatewayUsageClient: TokenUsageFetching {
     private static let pageSize = 1000
-
+    private static let maxLogPages = 5
     private static let countLimit = 10_000
 
     var session: URLSession = .shared
@@ -80,28 +80,55 @@ struct GatewayUsageClient: TokenUsageFetching {
     func loggedUsage(at baseURL: URL, apiKey: String, from start: Date, to end: Date) async throws -> LoggedUsage {
         let gateway = Connection(baseURL: baseURL, apiKey: apiKey, session: session)
         let times = Self.formatter("yyyy-MM-dd HH:mm:ss")
+        let queryEnd = Date(timeIntervalSince1970: ceil(end.timeIntervalSince1970))
 
-        func log(rows: Int) async throws -> RequestLog {
+        func log(page: Int, rows: Int) async throws -> RequestLog {
             try await gateway.get(
                 "spend/logs/v2",
                 query: [
                     "start_date": times.string(from: start),
-                    "end_date": times.string(from: end),
+                    "end_date": times.string(from: queryEnd),
+                    "page": String(page),
                     "page_size": String(rows),
                 ]
             )
         }
 
-        var requests = try await log(rows: 1)
-        if requests.total <= Self.pageSize { requests = try await log(rows: Self.pageSize) }
-        guard requests.total <= Self.pageSize else {
-            return .tooMany(requests: requests.total < Self.countLimit ? requests.total : nil)
+        let probe = try await log(page: 1, rows: 1)
+        if probe.total == 0 {
+            return .counted(usage: TokenUsage(), events: [])
+        }
+        guard probe.total <= Self.pageSize * Self.maxLogPages else {
+            return .tooMany(requests: probe.total < Self.countLimit ? probe.total : nil)
         }
 
-        let usage = requests.data.reduce(TokenUsage()) {
-            $0 + TokenUsage(input: $1.inputTokens ?? 0, output: $1.outputTokens ?? 0, requests: 1)
+        let pageCount = (probe.total + Self.pageSize - 1) / Self.pageSize
+        var rows: [RequestLog.Request] = []
+        rows.reserveCapacity(probe.total)
+        for page in 1...pageCount {
+            let response = try await log(page: page, rows: Self.pageSize)
+            rows.append(contentsOf: response.data)
+            if response.data.count < Self.pageSize { break }
         }
-        return .counted(usage)
+
+        var usage = TokenUsage()
+        var events: [TokenLogEvent] = []
+        events.reserveCapacity(rows.count)
+        let lowerBound = start.addingTimeInterval(-1)
+        let upperBound = end.addingTimeInterval(1)
+
+        for row in rows {
+            let entry = TokenUsage(input: row.inputTokens ?? 0, output: row.outputTokens ?? 0, requests: 1)
+            if let timestamp = row.startTime?.date ?? row.endTime?.date {
+                guard timestamp >= lowerBound, timestamp <= upperBound else { continue }
+                let clamped = min(max(timestamp, start), end)
+                usage = usage + entry
+                events.append(TokenLogEvent(date: clamped, usage: entry))
+            } else {
+                usage = usage + entry
+            }
+        }
+        return .counted(usage: usage, events: events)
     }
 
     private static func formatter(_ format: String) -> DateFormatter {
@@ -146,15 +173,76 @@ struct GatewayUsageClient: TokenUsageFetching {
         struct Request: Decodable {
             let inputTokens: Int?
             let outputTokens: Int?
+            let startTime: FlexTimestamp?
+            let endTime: FlexTimestamp?
 
             enum CodingKeys: String, CodingKey {
                 case inputTokens = "prompt_tokens"
                 case outputTokens = "completion_tokens"
+                case startTime
+                case endTime
             }
         }
 
         let data: [Request]
         let total: Int
+    }
+
+    private struct FlexTimestamp: Decodable {
+        let date: Date?
+
+        init(from decoder: Decoder) throws {
+            let container = try decoder.singleValueContainer()
+            if let seconds = try? container.decode(Double.self) {
+                date = Date(timeIntervalSince1970: seconds > 1e12 ? seconds / 1000 : seconds)
+                return
+            }
+            if let text = try? container.decode(String.self) {
+                date = Self.parse(text)
+                return
+            }
+            date = nil
+        }
+
+        private static func parse(_ text: String) -> Date? {
+            let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !trimmed.isEmpty else { return nil }
+
+            if let date = ISO8601DateParser.parse(trimmed) {
+                return date
+            }
+
+            let isoFractional = ISO8601DateFormatter()
+            isoFractional.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+            if let date = isoFractional.date(from: trimmed) {
+                return date
+            }
+
+            let isoPlain = ISO8601DateFormatter()
+            isoPlain.formatOptions = [.withInternetDateTime]
+            if let date = isoPlain.date(from: trimmed) {
+                return date
+            }
+
+            let formats = [
+                "yyyy-MM-dd'T'HH:mm:ss.SSSSSS",
+                "yyyy-MM-dd'T'HH:mm:ss.SSS",
+                "yyyy-MM-dd'T'HH:mm:ss",
+                "yyyy-MM-dd HH:mm:ss.SSSSSS",
+                "yyyy-MM-dd HH:mm:ss.SSS",
+                "yyyy-MM-dd HH:mm:ss",
+            ]
+            let formatter = DateFormatter()
+            formatter.locale = Locale(identifier: "en_US_POSIX")
+            formatter.timeZone = TimeZone(secondsFromGMT: 0)
+            for format in formats {
+                formatter.dateFormat = format
+                if let date = formatter.date(from: trimmed) {
+                    return date
+                }
+            }
+            return nil
+        }
     }
 }
 

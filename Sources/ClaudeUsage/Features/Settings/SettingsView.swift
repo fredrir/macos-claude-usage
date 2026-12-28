@@ -192,7 +192,7 @@ private struct AppearanceSection: View {
         let gatewayItems = gateways.gateways.map { gateway in
             Item(
                 id: "gateway/\(gateway.id.uuidString)",
-                title: "\(gateway.name): token usage",
+                title: "\(gateway.name): Token usage",
                 placements: gateway.placements,
                 setShown: { gateways.setShown($0, in: $1, for: gateway) }
             )

@@ -6,6 +6,7 @@ import UsageCore
 final class GatewayStore: ObservableObject {
     struct Reading: Equatable {
         var count: TokenCount?
+        var timeline: TokenTimeline?
         var failure: String?
         fileprivate var attemptedAt: Date?
     }
@@ -124,11 +125,11 @@ final class GatewayStore: ObservableObject {
 
         tasks[gateway.id] = Task { [weak self, counter, keys, saved = histories[gateway.id]] in
             var history = saved ?? TokenHistory()
-            let result: Result<TokenCount, any Error>
+            let result: Result<TokenTimeline, any Error>
             do {
                 let apiKey = try await Self.apiKey(for: gateway, in: keys)
                 result = .success(
-                    try await counter.count(
+                    try await counter.timeline(
                         gateway.window, endingAt: now, at: gateway.baseURL, apiKey: apiKey, history: &history)
                 )
             } catch {
@@ -142,12 +143,13 @@ final class GatewayStore: ObservableObject {
         }
     }
 
-    private func finish(_ gateway: TokenGateway, with result: Result<TokenCount, any Error>) {
+    private func finish(_ gateway: TokenGateway, with result: Result<TokenTimeline, any Error>) {
         switch result {
-        case .success(let count):
-            readings[gateway.id]?.count = count
+        case .success(let timeline):
+            readings[gateway.id]?.timeline = timeline
+            readings[gateway.id]?.count = timeline.total
             readings[gateway.id]?.failure = nil
-            Log.write("gateway fetch: \(gateway.name) \(count.usage.total) tokens")
+            Log.write("gateway fetch: \(gateway.name) \(timeline.total.usage.total) tokens")
         case .failure(let error):
             readings[gateway.id]?.failure = Self.message(for: error)
             Log.write("gateway fetch: \(gateway.name) failed \(error.localizedDescription)")
