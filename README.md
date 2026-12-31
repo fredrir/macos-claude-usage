@@ -8,12 +8,12 @@ Requires macOS 26 or later.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/dropdown-dark.png">
-  <img src="docs/screenshots/dropdown-light.png" width="292" alt="Status menu listing Claude and Codex usage windows with usage bars and reset times">
+  <img src="docs/screenshots/dropdown-light.png" width="292" alt="Status menu listing Claude, Codex, and Antigravity usage windows with usage bars and reset times, plus a 24-hour token usage chart">
 </picture>
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/menubar-dark.png">
-  <img src="docs/screenshots/menubar-light.png" width="51" alt="Menu bar: two vertical segmented gauges">
+  <img src="docs/screenshots/menubar-light.png" width="49" alt="Menu bar: four vertical segmented gauges">
 </picture>
 
 ## Install
